@@ -1,196 +1,73 @@
-# NiDAQ Python Package Unit
+# NiDAQ-Python-Package-Unit
 
-這是一個用於National Instruments DAQmx設備數據採集的Python套件，支援多種類比輸入類型，包括電壓、電流和加速度計通道。
+讀取 NI MAX 匯出的 INI 檔，自動建立 NI-DAQmx 類比輸入 task，並持續讀取資料。支援電壓、電流和加速規通道。
 
-## 專案概述
+這是早期的模組。需要存檔、錯誤處理或正常停止時，請改用
+[daq-mq-bridge](https://github.com/JW-Albert/daq-mq-bridge)。
 
-本專案提供了一個模組化的解決方案來初始化和管理NI DAQmx設備，透過INI配置檔案來設定通道參數和採樣設定。主要功能包括：
+## 為什麼做
 
-- 支援多種類比輸入類型（電壓、電流、加速度計）
-- 透過INI檔案進行配置管理
-- 連續採樣模式
-- 多通道數據同步採集
+NI MAX 已經能設定通道、量程與取樣率，並匯出成 INI 檔。本專案直接使用這個檔案，不必在 Python 裡再寫一次相同的設定。
 
-## 專案結構
+## 驗證狀態
 
-```
-NiDAQ_Python_via_Package_Unit/
-├── API/
-│   └── NiDAQ.ini          # DAQmx設備配置檔案
-├── src/
-│   ├── main.py            # 主程式入口點
-│   └── nidaq_module.py    # 核心DAQmx操作模組
-├── requirements.txt       # Python依賴套件
-└── README.md             # 專案說明文件
-```
+**尚未驗證。** 本 repo 沒有實機測試紀錄。範例 INI 內的設備全部是 NI MAX 的模擬設備（`DevIsSimulated = 1`）。
 
-## 安裝需求
+## 快速開始
 
-### 系統需求
-- Python 3.7+
-- National Instruments DAQmx驅動程式
-- 相容的NI DAQmx硬體設備
-
-### Python套件依賴
-
-安裝所需的Python套件：
+需要 Python 3.10 以上、[NI-DAQmx 驅動程式](https://www.ni.com/en/support/downloads/drivers/download.ni-daq-mx.html)
+（Windows 或 Linux，不支援 macOS），以及 INI 檔中列出的設備。沒有硬體時，可在 Windows 的 NI MAX 建立同名的模擬設備。
 
 ```bash
-pip install -r requirements.txt
+git clone https://github.com/JW-Albert/NiDAQ-Python-Package-Unit.git && cd NiDAQ-Python-Package-Unit
+pip install nidaqmx
+python src/main.py
 ```
 
-主要依賴套件：
-- `nidaqmx` - NI DAQmx Python API
-- `awsiotsdk` - AWS IoT SDK
-- `pyserial` - 序列通訊
-- `pymodbus` - Modbus通訊協定
+請在 repo 根目錄執行，設定檔路徑是 `./API/NiDAQ.ini`。`main.py` 只會不斷讀取並丟棄資料，不會顯示或存檔，請按
+Ctrl+C 結束。要處理資料時，請在自己的程式中呼叫模組。`requirements.txt` 還列出了 `awsiotsdk`、`pyserial` 和
+`pymodbus`，但這裡的程式沒有使用。
 
-## 配置說明
+## 使用模組
 
-### INI檔案結構
-
-`API/NiDAQ.ini` 檔案包含以下主要區段：
-
-#### DAQmxChannel 區段
-定義類比輸入通道的配置：
-- `ChanType`: 通道類型（Analog Input）
-- `AI.MeasType`: 測量類型（Voltage/Current/Accelerometer）
-- `PhysicalChanName`: 實體通道名稱
-- `AI.Min/Max`: 測量範圍
-- `AI.Accel.Sensitivity`: 加速度計靈敏度（適用於加速度計通道）
-
-#### DAQmxTask 區段
-定義採樣任務的配置：
-- `SampClk.Rate`: 採樣率（Hz）
-- `SampQuant.SampPerChan`: 每次讀取的樣本數
-- `SampQuant.SampMode`: 採樣模式（Continuous Samples）
-
-#### 硬體配置區段
-- `DAQmxCDAQChassis`: CompactDAQ機箱配置
-- `DAQmxCDAQModule`: CompactDAQ模組配置
-
-## 使用方法
-
-### 基本使用
-
-1. 確保硬體設備已正確連接並安裝驅動程式
-2. 根據您的硬體配置修改 `API/NiDAQ.ini` 檔案
-3. 執行程式：
-
-```bash
-cd src
-python main.py
-```
-
-### 程式碼範例
+以下程式請存在 `src/` 內，並從 repo 根目錄執行：
 
 ```python
 from nidaq_module import init_task, read_task_data
 
-# 初始化DAQmx任務
-ini_path = "./API/NiDAQ.ini"
-task, samples_per_read, sample_rate, channel_names = init_task(ini_path)
-
-# 連續讀取數據
-is_running = True
-while is_running:
-    data = read_task_data(task, samples_per_read)
-    # 處理數據...
+task, samples_per_read, sample_rate, channel_names = init_task("./API/NiDAQ.ini")
+try:
+    for _ in range(10):
+        rows = read_task_data(task, samples_per_read)   # [(ch0, ch1, ch2), ...]
+        print(len(rows), rows[0])
+finally:
+    task.close()
 ```
 
-## 核心功能
+| 函式 | 作用 |
+|---|---|
+| `init_task(ini_path)` | 建立 task 並設定通道與取樣時脈，回傳 task、每次讀取的樣本數、取樣率與通道名稱 |
+| `read_task_data(task, samples_per_read)` | 讀取一批資料，每個樣本是一個 tuple，長度等於通道數 |
+| `config_filter(ini_path, sections)` | 取出名稱以指定文字開頭的 INI 區段 |
 
-### `init_task(ini_path: str) -> tuple`
-初始化DAQmx任務並配置所有通道和時序設定。
+## INI 檔中會用到的欄位
 
-**參數：**
-- `ini_path`: INI配置檔案路徑
+| 區段 | 欄位 |
+|---|---|
+| `[DAQmxChannel ...]` | `ChanType`（只處理 `Analog Input`）、`AI.MeasType`、`PhysicalChanName`、`AI.Min`、`AI.Max` |
+| 加速規另外需要 | `AI.Accel.Sensitivity`（mV/g）、`AI.Excit.Val`（A） |
+| `[DAQmxTask ...]` | `SampClk.Rate`、`SampQuant.SampPerChan`，只使用第一個 task |
 
-**回傳：**
-- `task`: DAQmx任務物件
-- `samples_per_read`: 每次讀取的樣本數
-- `sample_rate`: 採樣率
-- `channel_names`: 通道名稱列表
+範例為 3 個加速規通道，取樣率 12,800 Hz，每次讀取 12,800 個樣本。
 
-### `read_task_data(task, samples_per_read) -> list`
-從任務中讀取數據並以元組格式回傳。
+其他欄位不會生效，包括 `SampQuant.SampMode`（一律為連續取樣）、耦合方式、端子組態、自訂 scale，以及機箱與模組區段。
 
-**參數：**
-- `task`: DAQmx任務物件
-- `samples_per_read`: 每次讀取的樣本數
+## 限制
 
-**回傳：**
-- 數據列表，格式為 `[(x1, y1, z1), (x2, y2, z2), ...]`
-
-### `config_filter(ini_path: str, sections: str) -> list`
-從INI檔案中提取指定區段的配置數據。
-
-**參數：**
-- `ini_path`: INI檔案路徑
-- `sections`: 區段名稱前綴
-
-**回傳：**
-- 包含配置數據的字典列表
-
-## 支援的通道類型
-
-### 電壓通道 (Voltage)
-```ini
-AI.MeasType = Voltage
-AI.Min = -10
-AI.Max = 10
-```
-
-### 電流通道 (Current)
-```ini
-AI.MeasType = Current
-AI.Min = -20
-AI.Max = 20
-```
-
-### 加速度計通道 (Accelerometer)
-```ini
-AI.MeasType = Accelerometer
-AI.Min = -5
-AI.Max = 5
-AI.Accel.Sensitivity = 1000
-AI.Excit.Val = 0.002
-```
-
-## 注意事項
-
-1. **硬體相容性**: 確保您的NI DAQmx硬體設備與配置檔案中的設定相符
-2. **驅動程式**: 必須安裝最新版本的NI DAQmx驅動程式
-3. **權限**: 某些操作可能需要管理員權限
-4. **模擬模式**: 配置檔案中的 `DevIsSimulated = 1` 表示使用模擬設備進行測試
-
-## 故障排除
-
-### 常見問題
-
-1. **設備未找到**: 檢查硬體連接和驅動程式安裝
-2. **權限錯誤**: 以管理員身份執行程式
-3. **配置錯誤**: 驗證INI檔案中的通道名稱和參數設定
-
-### 除錯建議
-
-- 使用NI MAX (Measurement & Automation Explorer) 驗證硬體配置
-- 檢查設備管理員中的設備狀態
-- 查看NI DAQmx錯誤代碼對照表
+- 檔案中所有通道都會加入同一個 task，不會依 `Channels` 欄位篩選。
+- 不支援的量測類型會直接略過，沒有警告，但名稱仍會出現在 `channel_names`。
+- 沒有錯誤處理，讀取逾時或緩衝區溢位會讓程式結束。
 
 ## 授權
 
-本專案僅供學習和研究使用。使用NI DAQmx相關功能需要遵守National Instruments的授權條款。
-
-## 貢獻
-
-歡迎提交問題報告和功能請求。如需貢獻程式碼，請遵循以下步驟：
-
-1. Fork 本專案
-2. 建立功能分支
-3. 提交變更
-4. 發起 Pull Request
-
-## 聯絡資訊
-
-如有任何問題或建議，請透過專案Issues頁面聯繫。 
+本 repo 目前沒有 LICENSE 檔。
